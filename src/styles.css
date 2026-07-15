@@ -436,6 +436,31 @@ button {
     4px 5px 11px rgba(125, 92, 152, 0.13);
 }
 
+.project-file-actions,
+.account-actions,
+.drive-actions,
+.account-card header {
+  display: flex;
+  align-items: center;
+}
+
+.project-file-actions {
+  gap: 5px;
+}
+
+.project-file-actions button {
+  padding: 0 9px;
+}
+
+.visually-hidden {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .project.active {
   background: linear-gradient(145deg, #bdf2e6, #94ead9);
   box-shadow:
@@ -665,6 +690,15 @@ button {
 .soft-button.yellow {
   color: #8f6810;
   background: linear-gradient(145deg, #fff0ba, #fff9e8);
+}
+
+.soft-button.rose {
+  color: #9b3559;
+  background: linear-gradient(145deg, #ffe2ea, #fff8fb);
+}
+
+a.soft-button {
+  text-decoration: none;
 }
 
 .automation-button {
@@ -1265,6 +1299,11 @@ button {
   margin-top: 11px;
 }
 
+.prompt-keeper .cover-download {
+  margin-top: 11px;
+  margin-left: 7px;
+}
+
 .empty-state {
   min-height: 126px;
   display: grid;
@@ -1314,6 +1353,69 @@ button {
     12px 15px 34px rgba(145, 103, 173, 0.16),
     inset 0 2px 6px rgba(255, 255, 255, 0.86),
     inset 0 -8px 16px rgba(205, 169, 206, 0.09);
+}
+
+.account-card {
+  background:
+    radial-gradient(circle at 86% 6%, rgba(169, 238, 223, 0.34), transparent 34%),
+    rgba(255, 249, 252, 0.88);
+}
+
+.account-card header {
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.account-card header > div {
+  min-width: 0;
+}
+
+.xhs-auth-state {
+  margin-top: 12px;
+  padding: 11px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.68);
+  box-shadow: inset 0 2px 7px rgba(255, 255, 255, 0.86);
+}
+
+.xhs-auth-state > strong {
+  display: block;
+  color: #4f435f;
+  font-size: 12px;
+}
+
+.xhs-auth-state.authenticated {
+  background: #e1fbf3;
+}
+
+.xhs-auth-state.error {
+  background: #ffe8ef;
+}
+
+.account-actions,
+.drive-actions {
+  gap: 7px;
+  margin-top: 9px;
+}
+
+.account-actions .primary-button,
+.account-actions .soft-button,
+.drive-actions .soft-button {
+  min-width: 0;
+  flex: 1 1 0;
+  padding-inline: 10px;
+}
+
+.xhs-auth-state pre {
+  max-height: 260px;
+  margin: 10px 0 0;
+  padding: 9px;
+  overflow: auto;
+  border-radius: 14px;
+  color: #3d3450;
+  background: rgba(255, 255, 255, 0.78);
+  font: 8px/1 "SFMono-Regular", Consolas, monospace;
+  white-space: pre;
 }
 
 .model-route-list {
@@ -1380,6 +1482,11 @@ button {
     inset 0 2px 5px rgba(255, 255, 255, 0.82);
 }
 
+.provider-switch button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
 .mini-field {
   display: block;
   margin-top: 8px;
@@ -1391,6 +1498,15 @@ button {
   color: #5a4d73;
   font-size: 11px;
   font-weight: 900;
+}
+
+.mini-field small {
+  display: block;
+  margin-top: 4px;
+  color: #8b8196;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.35;
 }
 
 .mini-field input {

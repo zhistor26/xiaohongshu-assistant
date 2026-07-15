@@ -14,7 +14,7 @@ npm run build
 npm run launch:fixed
 ```
 
-固定地址是 `http://127.0.0.1:52880`。如果该端口被占用，需要先停止占用进程；不要让 Vite 自动漂移端口，否则浏览器 `localStorage` 中的模型配置会进入另一份 origin 缓存。
+固定地址是 `http://127.0.0.1:52880`。如果该端口被占用，需要先停止占用进程；不要让 Vite 自动漂移端口，否则浏览器 `localStorage` 中的非敏感模型配置会进入另一份 origin 缓存。API Key 只保留在当前页面内存中，不得写入浏览器存储或项目文件。
 
 本地 Codex CLI 路径默认是 `/opt/homebrew/bin/codex`。需要覆盖时：
 
@@ -48,7 +48,7 @@ curl -sS http://127.0.0.1:52880/api/codex/cover-image \
 
 封面图 smoke test 需要确认响应里的 `image.src` 是 `/generated/covers/*.png`，并继续请求该 URL 验证 HTTP 200、`Content-Type: image/png`、PNG signature 正确且文件大小非 0。
 
-云端文本 API smoke test 需要使用真实 OpenAI-compatible provider 或本地 mock provider：
+云端文本 API smoke test 需要使用真实 HTTPS OpenAI-compatible provider。若必须使用本机 mock，仅可在测试进程显式设置 `ALLOWED_PRIVATE_API_HOSTS=127.0.0.1`；生产环境不得默认配置该例外：
 
 ```bash
 curl -sS http://127.0.0.1:52880/api/cloud/generate \
@@ -56,7 +56,7 @@ curl -sS http://127.0.0.1:52880/api/cloud/generate \
   --data '{"kind":"topics","persona":"轻熟风穿搭博主","keyword":"夏日通勤穿搭","ragItems":[{"id":"note-1","title":"通勤清爽穿搭","excerpt":"薄针织、棉麻半裙和低饱和配色。","tags":["通勤穿搭"],"metrics":"赞 1000","source":"manual"}],"modelName":"gpt-compatible","apiKey":"test-key","baseUrl":"http://127.0.0.1:5999/v1"}'
 ```
 
-云端模型决策 API smoke test 需要使用真实 OpenAI-compatible provider 或本地 mock provider：
+云端模型决策 API smoke test 遵循相同的 HTTPS/精确主机允许列表规则：
 
 ```bash
 curl -sS http://127.0.0.1:52880/api/cloud/decide \
@@ -64,7 +64,7 @@ curl -sS http://127.0.0.1:52880/api/cloud/decide \
   --data '{"decisionKind":"rag","persona":"轻熟风穿搭博主","keyword":"夏日通勤穿搭","writingBrief":"清爽通勤","ragItems":[],"options":[{"id":"xhs-1","title":"通勤清爽穿搭","excerpt":"薄针织、棉麻半裙和低饱和配色。","tags":["通勤穿搭"],"metrics":"赞 1000","source":"manual"},{"id":"xhs-2","title":"露营装备","excerpt":"帐篷和户外装备。","tags":["露营"],"metrics":"赞 100","source":"manual"}],"modelName":"gpt-compatible","apiKey":"test-key","baseUrl":"http://127.0.0.1:5999/v1"}'
 ```
 
-云端图片 API smoke test 需要确认响应里的 `image.src` 仍是 `/generated/covers/*.png`，并请求该 URL 验证 PNG：
+云端图片 API smoke test 需要确认响应里的 `image.src` 仍是 `/generated/covers/*.png`，并请求该 URL 验证 PNG；本机 mock 同样必须显式设置精确允许列表：
 
 ```bash
 curl -sS http://127.0.0.1:52880/api/cloud/cover-image \
@@ -82,6 +82,23 @@ npx playwright@1.61.1 screenshot --viewport-size=1440,720 --full-page http://127
 ```
 
 截图证据默认作为临时 QA 产物，不需要提交到仓库，除非用户明确要求。
+
+## 懒猫 LPK 验证
+
+本地镜像 builder 需要 Docker Buildx；先确认 `docker buildx version` 可用。
+
+```bash
+npm test
+npm audit
+lzc-cli project lint .
+lzc-cli project build .
+lzc-cli lpk info cloud.lazycat.app.xiaohongshu-assistant-v1.0.0.lpk
+lzc-cli lpk install cloud.lazycat.app.xiaohongshu-assistant-v1.0.0.lpk
+```
+
+安装后至少验证：统一登录的管理员可以打开应用，普通角色不能调用后端 API；小红书二维码登录状态可读取和退出；`.mintatelier` 项目文件能从本地与懒猫网盘打开/保存；网盘文件关联会进入 `/open?file=%u`；API Key 不进入 `localStorage` 或项目文件；私网、保留地址和跨站重定向会被拒绝。
+
+`lzc-cli lpk install` 某些失败路径可能仍返回 0，必须检查输出中没有“安装失败”，并通过 `lzc-cli docker` 验证容器实际启动，不能只看退出码。
 
 ## 视觉检查清单
 
@@ -107,7 +124,7 @@ npx playwright@1.61.1 screenshot --viewport-size=1440,720 --full-page http://127
 
 修改产品结构或交互后，至少检查：
 
-- 人设、关键词和撰写思路可以编辑，并写入 `localStorage`。
+- 人设、关键词、撰写思路和非敏感模型字段可以编辑，并写入 `localStorage`；API Key 只在当前页面内存保存，刷新即清除。
 - “自动化生成”按钮位于“搜索热门内容”按钮左侧，按钮文案完整且不挤压标题区。
 - 点击搜索热门内容后展示搜索结果，且不会自动加入 RAG。
 - 勾选搜索结果后点击加入 RAG，RAG 区域显示所选内容。
@@ -119,6 +136,8 @@ npx playwright@1.61.1 screenshot --viewport-size=1440,720 --full-page http://127
 - 自动化流程中右侧状态卡显示当前自动化阶段；中途失败时保留已完成阶段的可见结果和选中态，并显示具体错误。
 - 文案模型和图片模型可分别切换本地 CLI / 云端 API，并编辑模型名称、API Key 和 API Base URL。
 - 云端 API 缺少模型名、API Key 或 API Base URL 时，生成动作显示配置缺失提示且不发请求。
+- 导出 `.mintatelier` 项目后检查文件内容，确认不包含任何 API Key；导入项目后 Key 输入框保持为空。
+- 懒猫运行环境中本地 Codex CLI 入口不可选，统一使用第三方 OpenAI-compatible API。
 - 右侧状态卡显示最近一次生成通道、本地命令或云端 endpoint 摘要、耗时或错误码。
 - 右侧错误覆盖按钮可以显示搜索失败、RAG 失败、选题失败、文案失败、Prompt 失败、封面失败、配置缺失、Key 无效、CLI 不可用和网络失败提示。
 

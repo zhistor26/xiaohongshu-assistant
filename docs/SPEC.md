@@ -95,7 +95,7 @@
 
 ### 3.9 生成封面图
 
-用户点击某个封面 Prompt 后，系统按图片模型配置生成对应 PNG 封面图。本地路线通过 Codex CLI worker 调用 native `image_gen.imagegen`；云端路线通过 OpenAI-compatible `POST /images/generations` 生成图片。两条路线都需要把生成结果展示在页面中，图片文件由本地 Vite middleware 临时托管在 `/generated/covers/*.png`。生成失败时，需要保留原始封面 Prompt，方便用户重新生成。
+用户点击某个封面 Prompt 后，系统按图片模型配置生成对应 PNG 封面图。本地路线通过 Codex CLI worker 调用 native `image_gen.imagegen`；云端路线通过 OpenAI-compatible `POST /images/generations` 生成图片。两条路线都需要把生成结果展示在页面中，图片文件通过 `/generated/covers/*.png` 托管；懒猫版本将其持久化到 `/lzcapp/var`。生成失败时，需要保留原始封面 Prompt，方便用户重新生成。
 
 ### 3.10 模型配置
 
@@ -109,9 +109,19 @@
 - API Base URL
 - 模型名称
 
-模型配置需要自动缓存。
+模型名、提供方和 API Base URL 需要自动缓存。API Key 只能保留在当前页面内存中，不得写入 `localStorage`、项目文件、日志或命令预览。
 
-### 3.11 模型决策
+所有云端 Base URL 必须经过服务端 SSRF 校验：公共服务默认只允许 HTTPS，禁止本机、内网、链路本地、保留地址和跨站重定向；管理员可以通过精确主机允许列表显式开放私有 API。
+
+### 3.11 懒猫账号、网盘与项目文件
+
+懒猫版本由平台统一认证，服务端通过 `X-HC-User-ID` 和 `X-HC-User-Role` 识别管理员，不再要求应用密码。伪造或缺失身份头的直接 API 请求必须拒绝。
+
+小红书登录必须由用户点击“扫码登录”主动发起，页面展示 CLI 生成的二维码和状态；Cookie 仅保存在容器持久目录，输出必须脱敏。搜索仍只能由用户点击触发。
+
+用户可以把当前工作区导出为 `.mintatelier` 项目文件，也可以从本地或懒猫网盘导入。项目文件不得包含 API Key。`file_handler` 关联打开时，应用通过 `/open?file=%u` 从懒猫网盘读取项目。生成封面提供本地或网盘保存入口。
+
+### 3.12 模型决策
 
 自动化流程中的 RAG 参考选择、选题选择、文案选择和封面 Prompt 选择都使用当前文案生成模型。决策接口包括本地 Codex CLI 路线 `POST /api/codex/decide` 和云端 OpenAI-compatible 路线 `POST /api/cloud/decide`。
 
@@ -119,7 +129,7 @@
 
 服务端必须校验模型返回的 ID 来自候选项：RAG 决策必须返回 1 到 8 个候选项 ID，选题、文案和封面 Prompt 决策必须且只能返回 1 个候选项 ID。无效 ID、重复 ID、空选或数量不合法时，需要返回明确错误并停止自动化流程。
 
-### 3.12 错误提示
+### 3.13 错误提示
 
 以下情况需要显示明确错误提示，并尽量告诉用户下一步该怎么做：
 

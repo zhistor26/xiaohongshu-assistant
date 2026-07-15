@@ -1,0 +1,23 @@
+package: cloud.lazycat.app.xiaohongshu-assistant
+version: 1.0.0
+name: 薄荷工坊
+description: 小红书选题、文案与封面创作工作台
+author: XunMengWinter
+license: LicenseRef-Proprietary
+homepage: https://github.com/XunMengWinter/xiaohongshu-assistant
+min_os_version: 1.5.0
+admin_only: true
+locales:
+  zh-CN:
+    name: 薄荷工坊
+    description: 通过热门内容检索与第三方 AI API 生成小红书选题、文案和封面
+  en-US:
+    name: Mint Atelier
+    description: A Xiaohongshu research and AI-assisted content creation workspace
+permissions:
+  required:
+    - net.internet
+    - document.read
+    - document.write
+    - media.read
+    - media.write

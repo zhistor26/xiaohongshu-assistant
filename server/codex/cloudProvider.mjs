@@ -6,11 +6,18 @@ import {
   normalizeCodexItems,
   parseJsonFromCodex,
 } from "./validation.mjs";
+import {
+  readResponseBytes,
+  safeFetch,
+  validateRemoteUrl,
+} from "../security/safeRemoteUrl.mjs";
 
 const CHAT_ENDPOINT = "/chat/completions";
 const IMAGE_ENDPOINT = "/images/generations";
 const TEXT_TIMEOUT_MS = 180_000;
 const IMAGE_TIMEOUT_MS = 300_000;
+const MAX_JSON_RESPONSE_BYTES = 5 * 1024 * 1024;
+const MAX_IMAGE_RESPONSE_BYTES = 20 * 1024 * 1024;
 
 function compactText(value, maxLength = 800) {
   return String(value ?? "")
@@ -48,16 +55,16 @@ function requireCloudConfig(payload) {
   return { modelName, apiKey, baseUrl };
 }
 
-function resolveEndpointUrl(baseUrl, endpointPath) {
+async function resolveEndpointUrl(baseUrl, endpointPath) {
   let url;
   try {
-    url = new URL(baseUrl);
-  } catch {
-    throw new CodexApiError("API_BAD_BASE_URL", "API Base URL 不是合法 URL。", 400);
-  }
-
-  if (!["http:", "https:"].includes(url.protocol)) {
-    throw new CodexApiError("API_BAD_BASE_URL", "API Base URL 只支持 http 或 https。", 400);
+    url = await validateRemoteUrl(baseUrl);
+  } catch (error) {
+    throw new CodexApiError(
+      "API_BAD_BASE_URL",
+      error?.message || "API Base URL 不安全或不可用。",
+      400,
+    );
   }
 
   const endpoint = endpointPath.replace(/^\/+/, "");
@@ -90,7 +97,7 @@ async function fetchJson({ url, apiKey, body, timeoutMs }) {
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(url, {
+    const response = await safeFetch(url, {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${apiKey}`,
@@ -99,7 +106,7 @@ async function fetchJson({ url, apiKey, body, timeoutMs }) {
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-    const text = await response.text();
+    const text = (await readResponseBytes(response, MAX_JSON_RESPONSE_BYTES)).toString("utf8");
 
     if (!response.ok) {
       throw new CodexApiError(
@@ -232,7 +239,7 @@ function chatBody({ payload, modelName, prompt }) {
 
 export async function runCloudGeneration(payload) {
   const { modelName, apiKey, baseUrl } = requireCloudConfig(payload);
-  const endpointUrl = resolveEndpointUrl(baseUrl, CHAT_ENDPOINT);
+  const endpointUrl = await resolveEndpointUrl(baseUrl, CHAT_ENDPOINT);
   const prompt = buildCodexPrompt(payload);
   const startedAt = Date.now();
   const result = await fetchJson({
@@ -254,7 +261,7 @@ export async function runCloudGeneration(payload) {
 
 export async function runCloudDecision(payload) {
   const { modelName, apiKey, baseUrl } = requireCloudConfig(payload);
-  const endpointUrl = resolveEndpointUrl(baseUrl, CHAT_ENDPOINT);
+  const endpointUrl = await resolveEndpointUrl(baseUrl, CHAT_ENDPOINT);
   const prompt = buildDecisionPrompt(payload);
   const startedAt = Date.now();
   const result = await fetchJson({
@@ -309,11 +316,11 @@ async function fetchImageBytes(imageUrl) {
   const timer = setTimeout(() => controller.abort(), IMAGE_TIMEOUT_MS);
 
   try {
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await safeFetch(url, { signal: controller.signal });
     if (!response.ok) {
       throw new CodexApiError("API_HTTP_ERROR", `云端图片 URL 下载失败：HTTP ${response.status}。`, 502);
     }
-    return Buffer.from(await response.arrayBuffer());
+    return readResponseBytes(response, MAX_IMAGE_RESPONSE_BYTES);
   } catch (error) {
     if (error instanceof CodexApiError) throw error;
     if (error?.name === "AbortError") {
@@ -365,7 +372,7 @@ function summarizeImageResponse(json) {
 
 export async function runCloudCoverImage(payload) {
   const { modelName, apiKey, baseUrl } = requireCloudConfig(payload);
-  const endpointUrl = resolveEndpointUrl(baseUrl, IMAGE_ENDPOINT);
+  const endpointUrl = await resolveEndpointUrl(baseUrl, IMAGE_ENDPOINT);
   const startedAt = Date.now();
   const result = await fetchJson({
     url: endpointUrl,

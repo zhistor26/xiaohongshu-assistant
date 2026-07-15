@@ -1,0 +1,15 @@
+.git
+.gitignore
+.npm-cache
+.lzc-cli-cache
+node_modules
+dist
+output
+test-results
+*.lpk
+*.log
+.env
+.env.*
+docs
+启动薄荷工坊.bat
+启动薄荷工坊.command

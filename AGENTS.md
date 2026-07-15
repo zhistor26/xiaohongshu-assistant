@@ -12,8 +12,9 @@
 - 用户主动搜索小红书热门内容，并手动勾选内容加入本地 RAG 知识库；用户点击“自动化生成”时，可由文案生成模型选择参考内容并入库。
 - AI 按阶段生成 10 个选题、5 篇文案、5 份封面 Prompt 和封面图。
 - 文案正文包含小红书话题标签，格式为 `#话题名称[话题]#`。
-- 文案生成模型和图片生成模型支持单独配置，并自动缓存。
+- 文案生成模型和图片生成模型支持单独配置；模型名和 Base URL 自动缓存，API Key 只能保留在页面内存。
 - 当前版本支持三条真实本地/云端链路：本机 `xhs` CLI 热门搜索、本地 Codex CLI 生成、云端 OpenAI-compatible API 生成。RAG 入库必须来自用户手动勾选确认，或来自用户点击“自动化生成”后的本次模型决策。
+- 懒猫版本支持统一免密身份、小红书扫码登录、`.mintatelier` 项目导入导出、懒猫网盘打开/保存和应用关联。
 
 ## 风控边界
 
@@ -23,6 +24,8 @@
 - 当前核心范围不包含自动发布、自动点赞、自动评论、自动收藏、自动关注、自动私信或自动批量采集。
 - 生成内容要真实、具体、有信息量，避免空洞夸张、虚假体验、医疗/金融等高风险承诺。
 - 封面 Prompt 不包含真人、脸、手和动物，可以使用植物或花材作为辅助元素。
+- 云端 API URL 必须经过 SSRF 防护；不得为兼容私有 API 而默认放行内网地址。
+- API Key、小红书 Cookie、Token 和二维码登录内部参数不得写入持久前端存储、日志或项目文件。
 
 ## 实现地图
 
@@ -31,6 +34,10 @@
 - 全局样式和视觉 token：`src/styles.css`
 - 本地生成 API：`server/codex/`
 - 小红书搜索 CLI adapter：`server/xhs/`
+- URL 安全边界：`server/security/safeRemoteUrl.mjs`
+- 懒猫生产服务器：`server/lzcServer.mjs`
+- 项目文件桥接：`src/projectFile.js`
+- LPK 配置：`package.yml`、`lzc-manifest.yml`、`lzc-build.yml`
 - 临时封面图托管：`/generated/covers/*.png`
 - 资源文件：`public/assets/`
 
@@ -38,7 +45,9 @@
 
 ```bash
 npm run launch:fixed
+npm test
 npm run build
+lzc-cli project lint .
 ```
 
 ## 修改规则

@@ -1,0 +1,45 @@
+usage: >-
+  本应用由懒猫管理员账户免密访问。首次使用小红书热门搜索时，请在右侧“账号与数据”中
+  发起扫码登录；AI 生成请配置 OpenAI-compatible 文本与图片 API。API Key 只保留在当前
+  页面内存，不会写入浏览器持久存储。项目文件可从本地或懒猫网盘打开并保存。
+application:
+  subdomain: mint-atelier
+  multi_instance: true
+  routes:
+    - /=http://web:52880
+  injects:
+    - id: lazycat-drive-open-save
+      on: browser
+      when:
+        - /*
+      do:
+        - src: file:///lzcapp/pkg/content/lazycat-injects/lzc-file-chooser-inject.js
+          params:
+            diskRoot: /_lzc/files/home
+            fallbackMime: application/octet-stream
+            locale: auto
+            hooks:
+              fileInput: true
+              fileSystemAccess: true
+  file_handler:
+    mime:
+      - x-lzc-extension/mintatelier
+    actions:
+      open: /open?file=%u
+services:
+  web:
+    image: embed:mint-atelier
+    environment:
+      - NODE_ENV=production
+      - HOST=0.0.0.0
+      - PORT=52880
+      - TRUST_LAZYCAT_HEADERS=true
+      - LAZYCAT_RUNTIME=true
+      - HOME=/lzcapp/var/home
+      - XDG_CONFIG_HOME=/lzcapp/var/home/.config
+      - XHS_CLI_COMMAND=/opt/xhs/bin/xhs
+      - XHS_COOKIE_SOURCE=none
+      - GENERATED_COVERS_DIR=/lzcapp/var/generated-covers
+    binds:
+      - /lzcapp/var/home:/lzcapp/var/home
+      - /lzcapp/var/generated-covers:/lzcapp/var/generated-covers

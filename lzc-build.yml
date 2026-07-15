@@ -1,0 +1,9 @@
+manifest: ./lzc-manifest.yml
+contentdir: ./lzc/content
+pkgout: ./
+icon: ./lzc/icon.png
+buildscript: ./lzc/prepare-content.sh
+images:
+  mint-atelier:
+    dockerfile: ./Dockerfile.lzc
+    builder: local

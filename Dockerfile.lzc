@@ -1,0 +1,40 @@
+FROM node:22-bookworm-slim AS web-build
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY index.html vite.config.mjs ./
+COPY public ./public
+COPY src ./src
+COPY server ./server
+RUN npm run build
+
+FROM node:22-bookworm-slim
+
+ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
+    PORT=52880 \
+    HOME=/lzcapp/var/home \
+    XDG_CONFIG_HOME=/lzcapp/var/home/.config \
+    XHS_CLI_COMMAND=/opt/xhs/bin/xhs \
+    XHS_COOKIE_SOURCE=none \
+    GENERATED_COVERS_DIR=/lzcapp/var/generated-covers \
+    PIP_DEFAULT_TIMEOUT=120 \
+    PATH=/opt/xhs/bin:$PATH
+
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates gosu python3 python3-venv \
+    && python3 -m venv /opt/xhs \
+    && /opt/xhs/bin/pip install --no-cache-dir --retries 10 --timeout 120 xiaohongshu-cli==0.6.4 \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+COPY --from=web-build /app/dist ./dist
+COPY server ./server
+COPY lzc/start.sh /usr/local/bin/mint-atelier-start
+RUN chmod 0755 /usr/local/bin/mint-atelier-start
+
+EXPOSE 52880
+ENTRYPOINT ["mint-atelier-start"]

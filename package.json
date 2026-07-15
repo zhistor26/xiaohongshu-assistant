@@ -11,12 +11,16 @@
     "preview:fixed": "vite preview --host 127.0.0.1 --port 52880 --strictPort",
     "launch:fixed": "node scripts/start-fixed.mjs",
     "launch:dev": "node scripts/start-fixed.mjs --dev",
-    "deploy:local": "npm run build && npm run preview:fixed"
+    "deploy:local": "npm run build && npm run preview:fixed",
+    "start:lzc": "node server/lzcServer.mjs",
+    "test": "node --test server/tests/*.test.mjs"
   },
   "dependencies": {
-    "@vitejs/plugin-react": "5.0.4",
     "react": "19.2.0",
-    "react-dom": "19.2.0",
-    "vite": "6.4.2"
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "5.0.4",
+    "vite": "6.4.3"
   }
 }

@@ -28,6 +28,41 @@ async function requestJson(endpoint, payload, fallbackMessage, badJsonCode) {
   return data;
 }
 
+async function requestControl(endpoint, method = "GET") {
+  const response = await fetch(endpoint, {
+    method,
+    headers: method === "POST" ? { "Content-Type": "application/json" } : undefined,
+    body: method === "POST" ? "{}" : undefined,
+  });
+  const text = await response.text();
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw Object.assign(new Error("服务返回了非 JSON 内容。"), { code: "BAD_RESPONSE" });
+  }
+  if (!response.ok || !data.ok) {
+    throw Object.assign(new Error(data.error || "请求失败。"), { code: data.code || "REQUEST_FAILED" });
+  }
+  return data;
+}
+
+export function requestSession() {
+  return requestControl("/api/session");
+}
+
+export function requestXhsAuthStatus(refresh = false) {
+  return requestControl(`/api/xhs/auth/status${refresh ? "?refresh=1" : ""}`);
+}
+
+export function requestXhsAuthStart() {
+  return requestControl("/api/xhs/auth/start", "POST");
+}
+
+export function requestXhsLogout() {
+  return requestControl("/api/xhs/auth/logout", "POST");
+}
+
 export async function requestCodexGeneration(payload) {
   return requestJson(
     "/api/codex/generate",

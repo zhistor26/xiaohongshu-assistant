@@ -22,13 +22,37 @@ import {
   runXhsSearch,
   validateXhsSearchRequest,
 } from "../xhs/runXhs.mjs";
+import {
+  getXhsLoginState,
+  logoutXhs,
+  refreshXhsLoginState,
+  startXhsQrLogin,
+} from "../xhs/authManager.mjs";
 
 const MAX_BODY_BYTES = 128 * 1024;
 
 function sendJson(res, status, payload) {
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.setHeader("Cache-Control", "no-store");
   res.end(JSON.stringify(payload));
+}
+
+function lazyCatIdentity(req) {
+  const trustHeaders = String(process.env.TRUST_LAZYCAT_HEADERS ?? "").toLowerCase() === "true";
+  if (!trustHeaders) {
+    return { id: "local-development", role: "ADMIN", lazycat: false };
+  }
+
+  const id = String(req.headers["x-hc-user-id"] ?? "").trim().slice(0, 128);
+  const role = String(req.headers["x-hc-user-role"] ?? "").trim().toUpperCase();
+  if (!id) {
+    throw new CodexApiError("AUTH_REQUIRED", "请先通过懒猫微服登录。", 401);
+  }
+  if (role !== "ADMIN") {
+    throw new CodexApiError("ADMIN_REQUIRED", "本应用仅允许懒猫管理员访问。", 403);
+  }
+  return { id, role, lazycat: true };
 }
 
 async function readJsonBody(req) {
@@ -65,7 +89,9 @@ function serializeError(error) {
     payload: {
       ok: false,
       code: "INTERNAL_ERROR",
-      error: error?.message || "本地生成服务发生未知错误。",
+      error: process.env.NODE_ENV === "production"
+        ? "服务发生内部错误，请稍后重试。"
+        : error?.message || "本地生成服务发生未知错误。",
     },
   };
 }
@@ -73,12 +99,27 @@ function serializeError(error) {
 export function codexGenerateMiddleware() {
   return async (req, res, next) => {
     const requestUrl = new URL(req.url ?? "/", "http://localhost");
-    const handledGeneratedCover = await serveGeneratedCover(requestUrl, res, next);
-    if (handledGeneratedCover) {
+    if (requestUrl.pathname === "/api/health") {
+      sendJson(res, 200, { ok: true, status: "healthy" });
+      return;
+    }
+
+    if (requestUrl.pathname.startsWith("/generated/covers/")) {
+      try {
+        lazyCatIdentity(req);
+        await serveGeneratedCover(requestUrl, res, next);
+      } catch (error) {
+        const serialized = serializeError(error);
+        sendJson(res, serialized.status, serialized.payload);
+      }
       return;
     }
 
     const handledPath = new Set([
+      "/api/session",
+      "/api/xhs/auth/status",
+      "/api/xhs/auth/start",
+      "/api/xhs/auth/logout",
       "/api/codex/generate",
       "/api/codex/decide",
       "/api/codex/cover-image",
@@ -93,16 +134,61 @@ export function codexGenerateMiddleware() {
       return;
     }
 
-    if (req.method !== "POST") {
-      sendJson(res, 405, {
-        ok: false,
-        code: "METHOD_NOT_ALLOWED",
-        error: "Only POST is supported.",
-      });
-      return;
-    }
-
     try {
+      const identity = lazyCatIdentity(req);
+
+      if (requestUrl.pathname === "/api/session") {
+        if (req.method !== "GET") {
+          sendJson(res, 405, { ok: false, code: "METHOD_NOT_ALLOWED", error: "Only GET is supported." });
+          return;
+        }
+        sendJson(res, 200, {
+          ok: true,
+          user: { id: identity.id, role: identity.role },
+          runtime: { lazycat: identity.lazycat, localCliAvailable: !identity.lazycat },
+        });
+        return;
+      }
+
+      if (requestUrl.pathname === "/api/xhs/auth/status") {
+        if (req.method !== "GET") {
+          sendJson(res, 405, { ok: false, code: "METHOD_NOT_ALLOWED", error: "Only GET is supported." });
+          return;
+        }
+        const state = requestUrl.searchParams.get("refresh") === "1"
+          ? await refreshXhsLoginState()
+          : getXhsLoginState();
+        sendJson(res, 200, { ok: true, auth: state });
+        return;
+      }
+
+      if (requestUrl.pathname === "/api/xhs/auth/start") {
+        if (req.method !== "POST") {
+          sendJson(res, 405, { ok: false, code: "METHOD_NOT_ALLOWED", error: "Only POST is supported." });
+          return;
+        }
+        sendJson(res, 202, { ok: true, auth: startXhsQrLogin() });
+        return;
+      }
+
+      if (requestUrl.pathname === "/api/xhs/auth/logout") {
+        if (req.method !== "POST") {
+          sendJson(res, 405, { ok: false, code: "METHOD_NOT_ALLOWED", error: "Only POST is supported." });
+          return;
+        }
+        sendJson(res, 200, { ok: true, auth: await logoutXhs() });
+        return;
+      }
+
+      if (req.method !== "POST") {
+        sendJson(res, 405, {
+          ok: false,
+          code: "METHOD_NOT_ALLOWED",
+          error: "Only POST is supported.",
+        });
+        return;
+      }
+
       const payload = await readJsonBody(req);
 
       if (requestUrl.pathname === "/api/xhs/search") {

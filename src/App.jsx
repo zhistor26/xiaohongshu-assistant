@@ -6,8 +6,20 @@ import {
   requestCodexCoverImage,
   requestCodexDecision,
   requestCodexGeneration,
+  requestSession,
+  requestXhsAuthStart,
+  requestXhsAuthStatus,
+  requestXhsLogout,
   requestXhsSearch,
 } from "./codexClient.js";
+import {
+  coverImageAsDataUrl,
+  createProjectDocument,
+  projectModelConfig,
+  readAssociatedProject,
+  readProjectFile,
+  saveProjectDocument,
+} from "./projectFile.js";
 
 const STORAGE_PREFIX = "mint-atelier-v2";
 
@@ -27,6 +39,21 @@ const defaultModelConfig = {
     modelName: "Codex CLI / imagegen skill",
     apiKey: "",
     baseUrl: "",
+  },
+};
+
+const lazyCatCloudModelConfig = {
+  text: {
+    provider: "cloud",
+    modelName: "gpt-4o-mini",
+    apiKey: "",
+    baseUrl: "https://api.openai.com/v1",
+  },
+  image: {
+    provider: "cloud",
+    modelName: "gpt-image-1",
+    apiKey: "",
+    baseUrl: "https://api.openai.com/v1",
   },
 };
 
@@ -94,6 +121,33 @@ function useStoredState(key, initialValue) {
   return [value, setValue];
 }
 
+function useModelConfigState() {
+  const storageKey = `${STORAGE_PREFIX}:modelConfig`;
+  const [value, setValue] = useState(() => {
+    try {
+      const storedValue = window.localStorage.getItem(storageKey);
+      return storedValue
+        ? projectModelConfig(JSON.parse(storedValue), defaultModelConfig)
+        : defaultModelConfig;
+    } catch {
+      return defaultModelConfig;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        storageKey,
+        JSON.stringify(projectModelConfig(value, defaultModelConfig)),
+      );
+    } catch {
+      // API keys remain in React memory even when storage is unavailable.
+    }
+  }, [storageKey, value]);
+
+  return [value, setValue];
+}
+
 function nowText() {
   return new Intl.DateTimeFormat("zh-CN", {
     month: "2-digit",
@@ -105,6 +159,13 @@ function nowText() {
 
 function isCloudPlaceholderModel(value) {
   return /codex\s*cli|imagegen\s*skill|本地\s*cli/i.test(String(value ?? ""));
+}
+
+function modelConfigForLazyCat(current) {
+  return {
+    text: current.text.provider === "local" ? { ...lazyCatCloudModelConfig.text } : current.text,
+    image: current.image.provider === "local" ? { ...lazyCatCloudModelConfig.image } : current.image,
+  };
 }
 
 function SoftIcon({ children, tone = "mint" }) {
@@ -130,7 +191,7 @@ function SectionHeader({ icon, tone = "mint", title, meta, action }) {
   );
 }
 
-function ProviderSwitch({ value, onChange }) {
+function ProviderSwitch({ value, onChange, localAvailable }) {
   return (
     <div className="provider-switch">
       {[
@@ -138,6 +199,7 @@ function ProviderSwitch({ value, onChange }) {
         ["cloud", "云端 API"],
       ].map(([provider, label]) => (
         <button
+          disabled={provider === "local" && !localAvailable}
           key={provider}
           className={value === provider ? "selected" : ""}
           onClick={() => onChange(provider)}
@@ -150,8 +212,23 @@ function ProviderSwitch({ value, onChange }) {
   );
 }
 
-function ModelConfig({ title, tone, icon, value, onChange }) {
+function ModelConfig({ title, tone, icon, value, onChange, localAvailable }) {
   const update = (field, nextValue) => onChange({ ...value, [field]: nextValue });
+  const updateProvider = (provider) => {
+    if (provider !== "cloud") {
+      onChange({ ...value, provider });
+      return;
+    }
+    const cloudDefaults = title === "图片生成"
+      ? lazyCatCloudModelConfig.image
+      : lazyCatCloudModelConfig.text;
+    onChange({
+      ...value,
+      provider,
+      modelName: isCloudPlaceholderModel(value.modelName) ? cloudDefaults.modelName : value.modelName,
+      baseUrl: value.baseUrl || cloudDefaults.baseUrl,
+    });
+  };
   const localDescription = title === "图片生成"
     ? "本地 imagegen skill，模型由 Codex worker 决定"
     : "本地 CLI 路线";
@@ -168,7 +245,7 @@ function ModelConfig({ title, tone, icon, value, onChange }) {
           <p>{value.provider === "local" ? localDescription : cloudDescription}</p>
         </div>
       </header>
-      <ProviderSwitch value={value.provider} onChange={(provider) => update("provider", provider)} />
+      <ProviderSwitch value={value.provider} onChange={updateProvider} localAvailable={localAvailable} />
       <label className="mini-field">
         <span>模型名称</span>
         <input value={value.modelName} onChange={(event) => update("modelName", event.target.value)} />
@@ -176,11 +253,14 @@ function ModelConfig({ title, tone, icon, value, onChange }) {
       <label className="mini-field">
         <span>API Key</span>
         <input
+          autoComplete="off"
+          disabled={value.provider !== "cloud"}
           value={value.apiKey}
           onChange={(event) => update("apiKey", event.target.value)}
           placeholder={value.provider === "local" ? "本地 CLI 可留空" : "必填"}
           type="password"
         />
+        <small>仅保留在当前页面内存，不写入 localStorage 或项目文件</small>
       </label>
       <label className="mini-field">
         <span>API Base URL</span>
@@ -198,10 +278,12 @@ export function App() {
   const personaRef = useRef(null);
   const keywordRef = useRef(null);
   const writingBriefRef = useRef(null);
+  const projectFileRef = useRef(null);
+  const associatedFileLoadedRef = useRef(false);
   const [persona, setPersona] = useStoredState("persona", defaultPersona);
   const [keyword, setKeyword] = useStoredState("keyword", defaultKeyword);
   const [writingBrief, setWritingBrief] = useStoredState("writingBrief", defaultBrief);
-  const [modelConfig, setModelConfig] = useStoredState("modelConfig", defaultModelConfig);
+  const [modelConfig, setModelConfig] = useModelConfigState();
   const [activeStep, setActiveStep] = useState("input");
   const [searchResults, setSearchResults] = useState([]);
   const [selectedSearchIds, setSelectedSearchIds] = useState([]);
@@ -230,6 +312,46 @@ export function App() {
     type: "ready",
     text: "已加载新版阶段式工作台，支持手动逐步确认或一次点击自动化生成。",
   });
+  const [session, setSession] = useState(null);
+  const [xhsAuth, setXhsAuth] = useState({
+    state: "idle",
+    output: "正在检查小红书登录状态…",
+    code: "",
+  });
+
+  useEffect(() => {
+    let cancelled = false;
+    requestSession()
+      .then((result) => {
+        if (cancelled) return null;
+        setSession(result);
+        if (result.runtime?.lazycat) {
+          setModelConfig((current) => modelConfigForLazyCat(current));
+        }
+        return requestXhsAuthStatus(true);
+      })
+      .then((result) => {
+        if (!cancelled && result?.auth) setXhsAuth(result.auth);
+      })
+      .catch((error) => {
+        if (cancelled) return;
+        setSession({ error: error?.message || "无法读取懒猫登录身份。" });
+        setXhsAuth({ state: "error", output: "无法检查小红书登录状态。", code: error?.code || "SESSION_FAILED" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setModelConfig]);
+
+  useEffect(() => {
+    if (xhsAuth.state !== "running") return undefined;
+    const timer = window.setInterval(() => {
+      requestXhsAuthStatus()
+        .then((result) => setXhsAuth(result.auth))
+        .catch((error) => setXhsAuth({ state: "error", output: error.message, code: error.code || "XHS_STATUS_FAILED" }));
+    }, 2_000);
+    return () => window.clearInterval(timer);
+  }, [xhsAuth.state]);
 
   const selectedTopic = useMemo(
     () => topics.find((topic) => topic.id === selectedTopicId),
@@ -494,6 +616,10 @@ export function App() {
   const runSearch = async () => {
     if (!keyword.trim()) {
       setError("search");
+      return;
+    }
+    if (session?.runtime?.lazycat && xhsAuth.state !== "authenticated") {
+      setCustomError("请先在右侧“账号与数据”中完成小红书扫码登录，再发起热门搜索。");
       return;
     }
 
@@ -924,10 +1050,100 @@ export function App() {
     }
   };
 
-  const saveDraft = () => {
-    const savedAt = nowText();
-    setLastSavedAt(savedAt);
-    setSuccess(`草稿已保存到本地状态，保存时间 ${savedAt}。`);
+  const applyProjectState = (project) => {
+    setPersona(project.persona || defaultPersona);
+    setKeyword(project.keyword || defaultKeyword);
+    setWritingBrief(project.writingBrief || defaultBrief);
+    setModelConfig(
+      session?.runtime?.lazycat
+        ? modelConfigForLazyCat(project.modelConfig)
+        : project.modelConfig,
+    );
+    setSearchResults(project.searchResults);
+    setSelectedSearchIds(project.selectedSearchIds);
+    setRagItems(project.ragItems);
+    setTopics(project.topics);
+    setSelectedTopicId(project.selectedTopicId);
+    setDrafts(project.drafts);
+    setSelectedDraftId(project.selectedDraftId);
+    setPrompts(project.prompts);
+    setSelectedPromptId(project.selectedPromptId);
+    setCoverImage(project.coverImage);
+    setActiveStep(project.coverImage ? "cover" : "input");
+    const loadedAt = nowText();
+    setLastSavedAt(loadedAt);
+    setSuccess(`项目已打开，时间 ${loadedAt}。API Key 已按安全策略清空。`);
+  };
+
+  useEffect(() => {
+    if (associatedFileLoadedRef.current || window.location.pathname !== "/open") return;
+    const filePath = new URLSearchParams(window.location.search).get("file");
+    if (!filePath) return;
+    associatedFileLoadedRef.current = true;
+    readAssociatedProject(filePath, defaultModelConfig)
+      .then(applyProjectState)
+      .catch((error) => setCustomError(error?.message || "应用关联项目打开失败。"));
+  }, []);
+
+  const openProjectFile = async (event) => {
+    const input = event.target;
+    const file = input.files?.[0];
+    try {
+      if (file) applyProjectState(await readProjectFile(file, defaultModelConfig));
+    } catch (error) {
+      setCustomError(error?.message || "项目文件打开失败。");
+    } finally {
+      input.value = "";
+    }
+  };
+
+  const saveDraft = async () => {
+    try {
+      const portableCoverImage = await coverImageAsDataUrl(coverImage);
+      const projectDocument = createProjectDocument({
+        defaultModelConfig,
+        persona,
+        keyword,
+        writingBrief,
+        modelConfig,
+        searchResults,
+        selectedSearchIds,
+        ragItems,
+        topics,
+        selectedTopicId,
+        drafts,
+        selectedDraftId,
+        prompts,
+        selectedPromptId,
+        coverImage: portableCoverImage,
+      });
+      const filename = await saveProjectDocument(projectDocument, keyword.trim() || "mint-atelier-project");
+      const savedAt = nowText();
+      setLastSavedAt(savedAt);
+      setSuccess(`项目已保存为 ${filename}，时间 ${savedAt}。`);
+    } catch (error) {
+      if (error?.name !== "AbortError") setCustomError(error?.message || "项目保存失败。");
+    }
+  };
+
+  const startXhsLogin = async () => {
+    try {
+      const result = await requestXhsAuthStart();
+      setXhsAuth(result.auth);
+      setSuccess("小红书二维码正在生成，请使用小红书客户端扫码并确认。");
+    } catch (error) {
+      setCustomError(error?.message || "无法发起小红书扫码登录。");
+    }
+  };
+
+  const logoutXhsAccount = async () => {
+    try {
+      const result = await requestXhsLogout();
+      setXhsAuth(result.auth);
+      setSuccess("已退出小红书并删除保存的登录态。");
+    } catch (error) {
+      setCustomError(error?.message || "小红书退出失败。");
+    }
   };
 
   return (
@@ -979,8 +1195,18 @@ export function App() {
         <section className="project-list">
           <header>
             <h3>草稿项目</h3>
-            <button type="button" onClick={saveDraft}>保存</button>
+            <span className="project-file-actions">
+              <button type="button" onClick={() => projectFileRef.current?.click()}>打开</button>
+              <button type="button" onClick={saveDraft}>保存</button>
+            </span>
           </header>
+          <input
+            ref={projectFileRef}
+            className="visually-hidden"
+            accept=".mintatelier,application/json,application/vnd.mint-atelier.project+json"
+            onChange={openProjectFile}
+            type="file"
+          />
           {sidebarProjects.map((project) => (
             <button key={project.title} className={project.active ? "project active" : "project"} type="button">
               <SoftIcon tone={project.active ? "mint" : "pink"}>稿</SoftIcon>
@@ -992,9 +1218,9 @@ export function App() {
           ))}
         </section>
 
-        <button className="settings-button" type="button" onClick={() => setActiveStep("cover")}>
+        <button className="settings-button" type="button" onClick={saveDraft}>
           <SoftIcon tone="lavender">收</SoftIcon>
-          <span>{lastSavedAt ? `已保存 ${lastSavedAt}` : "保存与继续编辑"}</span>
+          <span>{lastSavedAt ? `已保存 ${lastSavedAt}` : "保存项目到本地或网盘"}</span>
         </button>
       </aside>
 
@@ -1348,6 +1574,15 @@ export function App() {
               >
                 {generatingKind === "coverImage" ? "生成中..." : "重新生成"}
               </button>
+              {coverImage ? (
+                <a
+                  className="soft-button mint cover-download"
+                  download={`${keyword.trim() || "mint-atelier-cover"}.png`}
+                  href={coverImage.src}
+                >
+                  保存封面
+                </a>
+              ) : null}
             </div>
           </article>
         </section>
@@ -1356,9 +1591,44 @@ export function App() {
 
       <aside className="config-shell column-bottom-fade" aria-label="右侧配置栏">
         <div className="config-rail">
+          <section className="account-card clay-panel">
+            <header>
+              <div>
+                <h2>账号与数据</h2>
+                <p>
+                  {session?.user
+                    ? `懒猫免密已登录：${session.user.id}（${session.user.role}）`
+                    : session?.error || "正在读取懒猫登录身份…"}
+                </p>
+              </div>
+              <StageBadge tone={session?.user ? "mint" : "rose"}>
+                {session?.user ? "免密" : "检查中"}
+              </StageBadge>
+            </header>
+            <div className={`xhs-auth-state ${xhsAuth.state}`}>
+              <strong>小红书登录：{xhsAuth.state === "authenticated" ? "已登录" : xhsAuth.state === "running" ? "等待扫码" : "未登录"}</strong>
+              <div className="account-actions">
+                <button
+                  className="primary-button"
+                  disabled={xhsAuth.state === "running"}
+                  onClick={startXhsLogin}
+                  type="button"
+                >
+                  {xhsAuth.state === "running" ? "等待扫码…" : "扫码登录"}
+                </button>
+                <button className="soft-button rose" onClick={logoutXhsAccount} type="button">退出</button>
+              </div>
+              {xhsAuth.output ? <pre>{xhsAuth.output}</pre> : null}
+            </div>
+            <div className="drive-actions">
+              <button className="soft-button mint" onClick={() => projectFileRef.current?.click()} type="button">打开项目</button>
+              <button className="soft-button mint" onClick={saveDraft} type="button">保存项目</button>
+            </div>
+          </section>
+
           <section className="model-card clay-panel">
             <h2>模型配置</h2>
-            <p>文案生成与图片生成分开配置，字段会自动缓存。</p>
+            <p>模型名和 Base URL 会缓存；API Key 只保留在当前页面内存。</p>
             <div className="model-route-list">
               <ModelConfig
                 title="文案生成"
@@ -1366,6 +1636,7 @@ export function App() {
                 tone="mint"
                 value={modelConfig.text}
                 onChange={(value) => updateModelConfig("text", value)}
+                localAvailable={session?.runtime?.localCliAvailable !== false}
               />
               <ModelConfig
                 title="图片生成"
@@ -1373,6 +1644,7 @@ export function App() {
                 tone="pink"
                 value={modelConfig.image}
                 onChange={(value) => updateModelConfig("image", value)}
+                localAvailable={session?.runtime?.localCliAvailable !== false}
               />
             </div>
           </section>

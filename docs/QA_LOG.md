@@ -14,7 +14,7 @@
 - 中间：新版概览、人设关键词、热门内容搜索、RAG 入库、10 个选题、撰写思路、5 篇文案、小红书预览、5 份封面 Prompt 和封面图结果。
 - 右侧：文案生成模型配置、图片生成模型配置、状态与错误提示、错误覆盖检查。
 - 当前 UI 使用 React state 驱动可见交互；热门搜索、选题、文案、封面 Prompt 和 PNG 封面图可通过本地 CLI 或云端 OpenAI-compatible API 生成。
-- 人设、关键词、撰写思路和模型配置使用 `localStorage` 自动缓存。
+- 人设、关键词、撰写思路和非敏感模型配置使用 `localStorage` 自动缓存；API Key 仅保留在当前页面内存，刷新即清除。
 
 ## 新版流程 QA 重点
 
@@ -27,6 +27,31 @@
 - 云端 API 缺少模型名、API Key 或 API Base URL 时，需要显示配置缺失提示且不发起请求。
 
 ## 最近验证记录
+
+### 2026-07-15 懒猫移植、安全与数据集成
+
+验证环境：
+
+- 命令：`npm test`、`npm run build`、`npm audit`、`lzc-cli project lint .`、`lzc-cli project build .`、`lzc-cli lpk info`
+- 浏览器：Playwright Chromium，视口 `1440x900`
+- 运行时：本地生产服务器与 Docker 镜像（空白持久卷）
+
+已验证：
+
+- 第三方 OpenAI-compatible API Key 不再进入 `localStorage` 或 `.mintatelier` 项目文件；旧缓存 Key 会被清除。
+- API Base URL 默认只允许公共 HTTPS；本机、内网、链路本地、保留地址、DNS 指向私网、跨站重定向和超限响应均有服务端防护。
+- 懒猫统一登录身份只从受信任网关 Header 读取，部署环境仅允许管理员调用后端 API。
+- 集成 `xiaohongshu-cli` 0.6.4 固定命令的二维码登录、状态读取与退出；进程输出会过滤 Cookie、Token 和敏感参数。
+- 镜像内真实 CLI 已确认支持 `login --qrcode --json`，`logout --json` 的成功 envelope 可解析。
+- `.mintatelier` 项目文件支持本地/懒猫网盘打开与保存，封面 PNG 支持保存，`file_handler` 注册 `/open?file=%u` 应用关联。
+- 官方文件选择器 inject 在构建阶段按固定 SHA-256 下载和校验，并已打入 LPK。
+- LPK 构建成功，`lpk info` 可解析，manifest lint 无警告；Node 单元测试 10 项全部通过，前端构建通过，依赖审计为 0 漏洞。
+- 内嵌镜像改为本机 Docker builder，LPK 构建不再依赖设备端开发者工具在线。
+- `1440x900` 保持三栏 Pastel 3D Claymorphism 工作台，统一身份、二维码登录和账号数据卡没有遮挡主流程。
+- 空白持久卷会在入口阶段设置为 `0700` 并归属应用用户，服务随后以 UID 1000 运行，避免 Cookie 目录因卷初始权限而启动失败。
+- 容器冒烟结果：健康检查 200、未登录 API 401、普通角色 403、管理员 200、`/open` 200、内网 API URL 拒绝 400；重启后测试标记仍存在。
+- 最终 LPK：v2、1 个内嵌镜像、未签名、208434176 bytes、SHA-256 `cb913f56b5b460723553d7371af4b457acf9bc8908b1045c4ecbcf65696de121`；LPK 内镜像与通过冒烟的本地镜像 ID 一致，lint 无警告。
+- 微服连接本轮停在 `Connecting`；最终安装重试明确返回“懒猫开发者工具仍在启动中”，不是安装成功。设备端扫码与网盘真实交互必须在连接恢复后继续验收。
 
 ### 2026-06-27 自动化生成入口与决策接口
 

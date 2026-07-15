@@ -7,3 +7,7 @@ test-results/
 
 .DS_Store
 *.log
+*.lpk
+.lzc-cli-cache/
+.lzc-cli-build*/
+lzc/content/lazycat-injects/lzc-file-chooser-inject.js

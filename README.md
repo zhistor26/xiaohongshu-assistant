@@ -15,7 +15,7 @@
 - macOS：双击 `启动薄荷工坊.command`
 - Windows：双击 `启动薄荷工坊.bat`
 
-脚本会使用固定地址 `http://127.0.0.1:52880`，缺少 `node_modules` 时会先执行 `npm install`，然后等待本地服务启动并自动打开浏览器。模型配置写入浏览器 `localStorage`，固定地址可以避免端口变化导致缓存读不到。
+脚本会使用固定地址 `http://127.0.0.1:52880`，缺少 `node_modules` 时会先执行 `npm install`，然后等待本地服务启动并自动打开浏览器。人设、关键词、模型名和 API Base URL 写入浏览器 `localStorage`；API Key 只保留在当前页面内存，不会持久化。
 
 命令行启动同一个固定地址：
 
@@ -63,6 +63,19 @@ XHS_CLI_COMMAND=/path/to/xhs XHS_COOKIE_SOURCE=none npm run launch:fixed
 
 云端 API 路线在右侧模型配置中填写：模型名称、API Key、API Base URL。文案生成走 `POST /chat/completions`，图片生成走 `POST /images/generations`，服务端会把图片结果统一校验并发布为 `/generated/covers/*.png`。
 
+## 懒猫微服
+
+懒猫版本通过统一登录身份免密访问，并在容器内集成 `xiaohongshu-cli` 0.6.4。右侧“账号与数据”可以发起小红书二维码登录；项目可以保存为 `.mintatelier` 文件，也可以通过懒猫网盘打开和保存。网盘中的 `.mintatelier` 文件可以直接关联到薄荷工坊打开。
+
+```bash
+npm test
+lzc-cli project lint .
+lzc-cli project build
+lzc-cli lpk install ./cloud.lazycat.app.xiaohongshu-assistant-v1.0.0.lpk
+```
+
+完整说明见 `LAZYCAT.md`。
+
 ## 文档入口
 
 - `docs/SPEC.md`：详细产品规格和完整核心流程。
@@ -76,6 +89,6 @@ XHS_CLI_COMMAND=/path/to/xhs XHS_COOKIE_SOURCE=none npm run launch:fixed
 - 左侧：品牌、创作者资料、创作流程、草稿项目、保存入口。
 - 中间：概览、人设关键词、热门搜索、RAG 入库、选题候选、撰写思路、文案候选、小红书预览、封面 Prompt 和 PNG 封面图结果。
 - 右侧：文案模型配置、图片模型配置、生成通道状态、错误提示、错误覆盖检查。
-- 本地 React state 驱动流程推进、结果选择、错误提示和封面图展示；人设、关键词、撰写思路和模型配置会写入 `localStorage`。
+- 本地 React state 驱动流程推进、结果选择、错误提示和封面图展示；人设、关键词、撰写思路、模型名和 Base URL 会写入 `localStorage`，API Key 不会持久化。
 
 核心边界：搜索、RAG 入库、文本生成和封面图生成都必须由用户主动点击触发；“自动化生成”只代表本次点击授权串行完成搜索、模型决策入库、生成与封面图生成，不做后台轮询。当前不做自动发布、自动点赞、自动评论、自动收藏、自动关注、自动私信或自动批量采集。

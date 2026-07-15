@@ -10,7 +10,9 @@ const DEFAULT_CODEX_PATH = "codex";
 const GENERATED_ROUTE_PREFIX = "/generated/covers/";
 const IMAGEGEN_TIMEOUT_MS = 600_000;
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const generatedDir = path.join(tmpdir(), "xhs-g4-generated-covers");
+const generatedDir = process.env.GENERATED_COVERS_DIR
+  ? path.resolve(process.env.GENERATED_COVERS_DIR)
+  : path.join(tmpdir(), "xhs-g4-generated-covers");
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 function compactText(value, maxLength = 160) {
